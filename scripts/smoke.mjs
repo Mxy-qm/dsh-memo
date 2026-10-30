@@ -2,7 +2,7 @@
  * Sandbox smoke for lib/client.js: load the real browser bundle with stubbed
  * react / react-dom / primitives / client-store, activate it with a stub
  * client context (including a uiSession binding source), and drive the
- * header button + popover panel through add / check / uncheck / delete.
+ * header button + popover panel through add / click-to-copy / remove.
  *
  * Usage: node scripts/smoke.mjs
  */
@@ -36,7 +36,6 @@ function makePrimitivesStub() {
 	};
 	const base = {
 		relativeTime: () => ({ unit: "minutes", n: 5 }),
-		useAnchoredPosition: () => ({ left: 10, top: 10 }),
 		useDismissOnOutsidePointer: () => {}
 	};
 	return new Proxy(base, {
@@ -103,14 +102,19 @@ function createRuntime() {
 const text = fs.readFileSync(CLIENT, "utf8");
 let registration;
 const { runtime, react, jsxRuntime } = createRuntime();
+const clipboardWrites = [];
+const copyTimers = [];
 const sandbox = {
 	window: {
 		__ModuleLoader__: { load(candidate) { registration = candidate; } },
 		addEventListener: () => {},
 		removeEventListener: () => {},
 		innerWidth: 1280,
-		innerHeight: 800
+		innerHeight: 800,
+		setTimeout: (fn) => { copyTimers.push(fn); return copyTimers.length; },
+		clearTimeout: () => {}
 	},
+	navigator: { clipboard: { writeText: (t) => { clipboardWrites.push(t); return Promise.resolve(true); } } },
 	console: console,
 	document: undefined,
 	crypto: { randomUUID: () => "uuid-test" }
@@ -142,10 +146,8 @@ const DICT = {
 	"memo.tooltip": "备忘录",
 	"panel.title": "备忘录 · 本会话",
 	"panel.empty": "还没有备忘录，输入第一条吧。",
-	"panel.done": "已完成",
-	"panel.add": "记下",
-	"panel.limitText": "单条最多 {n} 字",
-	"panel.limitCount": "本会话备忘已达 {n} 条上限，先清理一些吧"
+	"panel.copied": "已复制",
+	"panel.limitText": "单条最多 {n} 字"
 };
 const registrations = [];
 const styleTags = [];
@@ -201,12 +203,6 @@ if (header === undefined) {
 }
 
 /* ── render + interact ── */
-/**
- * Instance-stable render harness: real React keeps per-instance hook state,
- * so the stub keys one cells map per (component, key) pair in a store that
- * outlives single renders. MemoRow instances carry their item id as the JSX
- * key; singletons use the empty key.
- */
 const makeRenderer = (runtimeRef) => {
 	const hookStore = new Map();
 	const cellsFor = (type, key) => {
@@ -253,6 +249,7 @@ const makeRenderer = (runtimeRef) => {
 const renderAll = makeRenderer(runtime);
 const has = (e, k) => e.props !== undefined && e.props !== null && Object.prototype.hasOwnProperty.call(e.props, k);
 const find = (elements, pred) => elements.filter(pred);
+const settle = () => new Promise((r) => setImmediate(r));
 
 let view = renderAll(header.component, {});
 const pill = () => find(view, (e) => e.type === "button" && has(e, "data-dsh-memo-button"));
@@ -262,7 +259,7 @@ check("渲染：无备忘时无徽标", !view.some((e) => has(e, "data-dsh-memo-
 check("渲染：面板默认关闭", !view.some((e) => has(e, "data-dsh-memo-panel")));
 
 pill()[0].props.onClick();
-await new Promise((r) => setImmediate(r));
+await settle();
 view = renderAll(header.component, {});
 const panel = () => find(view, (e) => has(e, "data-dsh-memo-panel"));
 check("点击：面板打开（dialog 角色）", panel().length === 1 && panel()[0].props.role === "dialog", "panels=" + panel().length);
@@ -272,47 +269,48 @@ check("面板：空态文案", view.some((e) => e.type === "p" && e.props.childr
 const input = () => find(view, (e) => has(e, "data-dsh-memo-input"));
 check("面板：输入框存在", input().length === 1);
 input()[0].props.onChange({ target: { value: "测试备忘一条" } });
-await new Promise((r) => setImmediate(r));
+await settle();
 view = renderAll(header.component, {});
-check("输入：draft 状态传播", input()[0].props.value === "测试备忘一条", JSON.stringify(input()[0].props.value));
 const addBtn = () => find(view, (e) => e.type?.__name === "Button" && has(e, "data-dsh-memo-add"));
 check("面板：记下按钮存在", addBtn().length === 1);
 addBtn()[0].props.onClick();
-await new Promise((r) => setImmediate(r));
+await settle();
 view = renderAll(header.component, {});
 const rowTexts = () => find(view, (e) => e.type === "span" && e.props?.className === "DSMx_text").map((e) => e.props.children);
 check("添加：行出现且文本正确", rowTexts().includes("测试备忘一条"), JSON.stringify(rowTexts()));
 check("添加：徽标显示 1", view.some((e) => has(e, "data-dsh-memo-badge") && e.props.children === "1"));
 check("添加：输入框清空", input()[0].props.value === "");
+check("结构：无复选框", find(view, (e) => e.type === "input" && e.props?.type === "checkbox").length === 0);
 
-// Check it done: open list empties, done section appears with count.
-const checkbox = () => find(view, (e) => e.type === "input" && e.props?.type === "checkbox");
-check("勾选：复选框存在且未勾", checkbox().length === 1 && checkbox()[0].props.checked === false);
-checkbox()[0].props.onChange({ target: { checked: true } });
-await new Promise((r) => setImmediate(r));
+// Click the row: the text is copied and the time marker flips to 已复制.
+const row = () => find(view, (e) => has(e, "data-dsh-memo-row"))[0];
+check("行：可点击（onClick 存在）", typeof row()?.props?.onClick === "function");
+row().props.onClick();
+await settle();
 view = renderAll(header.component, {});
-check("勾选：open 区清空、徽标消失", !view.some((e) => e.type === "span" && e.props?.className === "DSMx_text") && !view.some((e) => has(e, "data-dsh-memo-badge")));
-const doneToggle = () => find(view, (e) => has(e, "data-dsh-memo-done-toggle"));
-check("勾选：已完成折叠头显示 (1)", doneToggle().length === 1 && doneToggle()[0].props.children.some((c) => String(c).includes("(1)")), JSON.stringify(doneToggle()[0]?.props.children));
+check("复制：clipboard 收到全文", JSON.stringify(clipboardWrites) === JSON.stringify(["测试备忘一条"]), JSON.stringify(clipboardWrites));
+const timeMark = () => find(view, (e) => has(e, "data-dsh-memo-time")).map((e) => e.props.children).join(",");
+check("复制：时间位变为「已复制」", timeMark() === "已复制", timeMark());
+check("复制：定时器已排队清除", copyTimers.length === 1, "timers=" + copyTimers.length);
+copyTimers[0]();
+await settle();
+view = renderAll(header.component, {});
+check("复制：标记随定时器复原", find(view, (e) => has(e, "data-dsh-memo-time")).every((e) => e.props.children !== "已复制"), find(view, (e) => has(e, "data-dsh-memo-time")).map((e) => e.props.children).join(","));
 
-// Expand done and delete the row.
-doneToggle()[0].props.onClick();
-await new Promise((r) => setImmediate(r));
-view = renderAll(header.component, {});
+// Remove the row.
 const delBtn = () => find(view, (e) => has(e, "data-dsh-memo-del"));
-check("展开：已完成行出现", rowTexts().includes("测试备忘一条"), JSON.stringify(rowTexts()));
-check("展开：删除按钮存在", delBtn().length === 1);
-delBtn()[0].props.onClick();
-await new Promise((r) => setImmediate(r));
+check("移除：按钮存在", delBtn().length === 1);
+delBtn()[0].props.onClick({ stopPropagation: () => {} });
+await settle();
 view = renderAll(header.component, {});
-check("删除：回到空态", !view.some((e) => e.type === "span" && e.props?.className === "DSMx_text") && view.some((e) => e.type === "p" && e.props.children === DICT["panel.empty"]));
+check("移除：行消失、回到空态", rowTexts().length === 0 && !view.some((e) => has(e, "data-dsh-memo-badge")) && view.some((e) => e.type === "p" && e.props.children === DICT["panel.empty"]));
 
 // Over-cap text is refused with the limit hint.
 input()[0].props.onChange({ target: { value: "x".repeat(501) } });
-await new Promise((r) => setImmediate(r));
+await settle();
 view = renderAll(header.component, {});
 addBtn()[0].props.onClick();
-await new Promise((r) => setImmediate(r));
+await settle();
 view = renderAll(header.component, {});
 check("超限：拒绝并提示", view.some((e) => e.type === "div" && e.props?.className === "DSMx_hint" && e.props.children === "单条最多 500 字") && rowTexts().length === 0);
 
@@ -320,7 +318,7 @@ check("超限：拒绝并提示", view.some((e) => e.type === "div" && e.props?.
 stubCtx.uiSession.adapter.current.getSnapshot = () => ({ key: "s-other" });
 view = renderAll(header.component, {});
 check("隔离：换会话后为空、无徽标", !view.some((e) => has(e, "data-dsh-memo-badge")) && view.some((e) => e.type === "p" && e.props.children === DICT["panel.empty"]));
-stubCtx.uiSession.adapter.current.getSnapshot = () => ({ sessionId: "s-test" });
+stubCtx.uiSession.adapter.current.getSnapshot = () => ({ key: "s-test" });
 
 console.log("\ncases: " + (failures.length === 0 ? "all green" : failures.length + " failure(s)"));
 if (failures.length > 0) {
