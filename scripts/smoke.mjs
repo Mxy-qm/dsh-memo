@@ -85,7 +85,11 @@ function createRuntime() {
 			subscribe(() => {});
 			return getSnapshot();
 		},
-		useRef: (initial) => ({ current: initial }),
+		useRef: (initial) => ({ current: initial ?? { getBoundingClientRect: () => ({ left: 300, top: 8, right: 340, bottom: 40 }) } }),
+		useLayoutEffect(fn) {
+			fn();
+			return () => {};
+		},
 		useCallback: (fn) => fn,
 		useEffect(fn) {
 			runtime.ctx.effects.push(fn);
@@ -100,7 +104,13 @@ const text = fs.readFileSync(CLIENT, "utf8");
 let registration;
 const { runtime, react, jsxRuntime } = createRuntime();
 const sandbox = {
-	window: { __ModuleLoader__: { load(candidate) { registration = candidate; } } },
+	window: {
+		__ModuleLoader__: { load(candidate) { registration = candidate; } },
+		addEventListener: () => {},
+		removeEventListener: () => {},
+		innerWidth: 1280,
+		innerHeight: 800
+	},
 	console: console,
 	document: undefined,
 	crypto: { randomUUID: () => "uuid-test" }
