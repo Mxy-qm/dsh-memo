@@ -297,13 +297,39 @@ await settle();
 view = renderAll(header.component, {});
 check("复制：标记随定时器复原", find(view, (e) => has(e, "data-dsh-memo-time")).every((e) => e.props.children !== "已复制"), find(view, (e) => has(e, "data-dsh-memo-time")).map((e) => e.props.children).join(","));
 
-// Remove the row.
-const delBtn = () => find(view, (e) => has(e, "data-dsh-memo-del"));
-check("移除：按钮存在", delBtn().length === 1);
-delBtn()[0].props.onClick({ stopPropagation: () => {} });
+// Enter submits; Shift+Enter does not; newlines round-trip.
+input()[0].props.onChange({ target: { value: "第一行" } });
 await settle();
 view = renderAll(header.component, {});
-check("移除：行消失、回到空态", rowTexts().length === 0 && !view.some((e) => has(e, "data-dsh-memo-badge")) && view.some((e) => e.type === "p" && e.props.children === DICT["panel.empty"]));
+let entered = false;
+input()[0].props.onKeyDown({ key: "Enter", shiftKey: false, preventDefault: () => { entered = true; } });
+await settle();
+view = renderAll(header.component, {});
+check("回车：提交并阻止默认换行", entered === true && rowTexts().includes("第一行"), JSON.stringify(rowTexts()));
+let shiftPrevented = false;
+input()[0].props.onChange({ target: { value: "第一行\n第二行" } });
+await settle();
+view = renderAll(header.component, {});
+input()[0].props.onKeyDown({ key: "Enter", shiftKey: true, preventDefault: () => { shiftPrevented = true; } });
+await settle();
+view = renderAll(header.component, {});
+check("Shift+回车：不提交不拦截", shiftPrevented === false && rowTexts().includes("第一行") && input()[0].props.value === "第一行\n第二行", JSON.stringify(input()[0].props.value));
+addBtn()[0].props.onClick();
+await settle();
+view = renderAll(header.component, {});
+check("多行：换行完整保留", rowTexts().includes("第一行\n第二行"), JSON.stringify(rowTexts()));
+
+// Remove rows one by one until empty.
+const delBtn = () => find(view, (e) => has(e, "data-dsh-memo-del"));
+check("移除：每行都有移除按钮", delBtn().length >= 1 && delBtn().length === rowTexts().length, "del=" + delBtn().length + " rows=" + rowTexts().length);
+while (rowTexts().length > 0) {
+	const victim = rowTexts()[0];
+	delBtn()[0].props.onClick({ stopPropagation: () => {} });
+	await settle();
+	view = renderAll(header.component, {});
+	if (rowTexts().includes(victim) && rowTexts().length > 0) { check("移除：点击的行被删掉", false, victim); break; }
+}
+check("移除：全部删完回到空态", rowTexts().length === 0 && !view.some((e) => has(e, "data-dsh-memo-badge")) && view.some((e) => e.type === "p" && e.props.children === DICT["panel.empty"]));
 
 // Over-cap text is refused with the limit hint.
 input()[0].props.onChange({ target: { value: "x".repeat(501) } });
