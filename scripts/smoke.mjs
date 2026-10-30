@@ -161,7 +161,7 @@ const stubCtx = {
 	uiSession: {
 		adapter: {
 			current: {
-				getSnapshot: () => ({ sessionId: "s-test" }),
+				getSnapshot: () => ({ key: "s-test" }),
 				subscribe: () => () => {}
 			}
 		}
@@ -307,7 +307,7 @@ view = renderAll(header.component, {});
 check("超限：拒绝并提示", view.some((e) => e.type === "div" && e.props?.className === "DSMx_hint" && e.props.children === "单条最多 500 字") && rowTexts().length === 0);
 
 // Session isolation: a different binding id sees a different list.
-stubCtx.uiSession.adapter.current.getSnapshot = () => ({ sessionId: "s-other" });
+stubCtx.uiSession.adapter.current.getSnapshot = () => ({ key: "s-other" });
 view = renderAll(header.component, {});
 check("隔离：换会话后为空、无徽标", !view.some((e) => has(e, "data-dsh-memo-badge")) && view.some((e) => e.type === "p" && e.props.children === DICT["panel.empty"]));
 stubCtx.uiSession.adapter.current.getSnapshot = () => ({ sessionId: "s-test" });
