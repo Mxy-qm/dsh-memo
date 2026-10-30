@@ -1,0 +1,56 @@
+# dsh-memo
+
+给 **DSH 桌面端**（DeepSeek Harness）会话头部右上角添加一个**备忘录按钮**：点开弹出当前会话的速记面板，可直接记事、勾选完成、双击编辑、删除。与 open-in-app 应用按钮、地球按钮同排同规格（32px pill）。
+
+**这是给用户自己的速记本**：纯客户端插件，没有模型工具、没有宿主逻辑、没有回环服务；与 agent 完全无关。
+
+## 行为
+
+| 元素 | 行为 |
+|---|---|
+| 按钮 | 32px pill + 清单图标；当前会话未完成备忘 >0 时右上角红点徽标（99+ 封顶）；无会话打开时禁用 |
+| 面板 | 点击按钮弹出（宽 320px，锚定按钮下方右对齐；点外部 / Esc / ✕ 关闭） |
+| 条目 | 复选框 + 文本（自动换行）+ 相对时间；hover 整行出现 ✕ 删除；**双击文本行内编辑**（回车保存 / Esc 取消） |
+| 已完成 | 勾选后划线置灰，收入「已完成 (n)」折叠区；展开可恢复（再点勾）或删除 |
+| 排序 | 新记的在上（创建时间倒序） |
+| 上限 | 单条 ≤500 字；每会话 ≤500 条；超限提示且不写入 |
+
+## 数据
+
+- localStorage 键 `dsh.memo.v1`：按会话 id 分键存 `{id, text, status, createdAt, updatedAt}`（`createSnapshotStore` persist，与 dsh-open-browser-button 的网址列表同一机制），跨重启保留；
+- 会话切换时按钮/徽标/面板自动跟随当前会话，各会话数据互相独立；
+- 会话 fork/交接后备忘不跟随新会话（会话 id 变化）。
+
+## 安装（标准 profile bundle）
+
+1. 「插件 → 添加插件」输入框粘 `…\default-workspace\dsh-memo` 的绝对路径（或 `plugin_manager install_bundle`）；
+2. 安装对话框默认不启用：插件页把 `@local/dsh-memo` 开关打开；
+3. **完全退出 DSH → 重启**（托盘右键退出；客户端插件身份变化不能热加载）。
+
+验收：`plugin_manager list_bundles` 里 `installed/enabled/removable` 均 true、rows 含 `dsh-memo`；重启后会话头部出现按钮。卸载：插件页一键移除（localStorage 数据残留，无害）。
+
+## 目录
+
+```
+lib/client.js        浏览器半边：词典、按钮、徽标、弹出面板、样式、localStorage 存储
+lib/index.js         宿主半边：空 apply（纯 UI 插件，仅为出现在 Loader/插件清单）
+cordis.patch.yml     bundle 层：insert 一行 dsh-memo（相对路径入口）
+locale/en|zh.json    插件页标题/描述（meta）
+icon.svg             原创便签图标
+scripts/smoke.mjs    沙箱冒烟（27 用例：加载/激活/注册/渲染/增删勾改/超限/会话隔离）
+scripts/check.mjs    安装前自查：语法(ESM/脚本分流)、无 BOM、manifest 契约、patch 行、locale/icon
+```
+
+## 命令
+
+```powershell
+$node = "C:\Users\19161\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.exe"
+& $node scripts/smoke.mjs               # 冒烟矩阵
+& $node scripts/check.mjs "$PWD"         # 契约自查
+```
+
+## 已知限制
+
+- 数据在浏览器 localStorage：清应用数据/换机器不跟随；将来要文件化再升级宿主存储（结构不变）；
+- `useAnchoredPosition` 定位前面板不渲染（出厂锚定 hook 行为，通常一帧内完成）；
+- 依赖出厂插槽 `conversation.session.header.utilities` 与 `uiSession.adapter.current` 绑定源；DSH 大版本变更若挪动它们，按钮消失但无其它影响。
