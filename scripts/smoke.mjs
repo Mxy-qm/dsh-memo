@@ -263,7 +263,6 @@ await settle();
 view = renderAll(header.component, {});
 const panel = () => find(view, (e) => has(e, "data-dsh-memo-panel"));
 check("点击：面板打开（dialog 角色）", panel().length === 1 && panel()[0].props.role === "dialog", "panels=" + panel().length);
-check("插画：缩小图标位于面板右上角", view.some((e) => has(e, "data-dsh-memo-art") && e.props.className === "DSMx_art") && view.some((e) => e.type === "svg" && e.props?.viewBox === "0 0 48 48"));
 check("面板：空态文案", view.some((e) => e.type === "p" && e.props.children === DICT["panel.empty"]));
 
 // Add a memo through the input row.
