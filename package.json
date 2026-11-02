@@ -9,7 +9,8 @@
     ".": "./lib/index.js",
     "./client": "./lib/client.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./icon": "./icon.svg"
   },
   "files": [
     "lib/index.js",
@@ -28,5 +29,6 @@
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "~4.0.4"
-  }
+  },
+  "icon": "./icon.svg"
 }

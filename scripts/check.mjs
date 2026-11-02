@@ -60,6 +60,8 @@ for (const locale of ["en", "zh"]) {
 	if (typeof meta.meta?.title !== "string" || meta.meta.title.length === 0) problems.push("locale/" + locale + ".json meta.title missing");
 	if (typeof meta.meta?.description !== "string" || meta.meta.description.length === 0) problems.push("locale/" + locale + ".json meta.description missing");
 }
+if (manifest.icon !== "./icon.svg") problems.push("package.json must declare icon: ./icon.svg (plugin page cards read it)");
+if (manifest.exports?.["./icon"] !== "./icon.svg") problems.push("exports must re-export ./icon");
 const icon = fs.readFileSync(path.join(root, "icon.svg"), "utf8");
 if (!icon.startsWith("<svg") || !icon.includes("</svg>") || icon.length > 256 * 1024) problems.push("icon.svg malformed or oversized");
 
