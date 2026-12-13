@@ -7,6 +7,9 @@
  *   4. manager-style JSON.parse on package.json;
  *   5. locale JSON parses; icon is a valid non-empty SVG;
  *   6. patch row uses the package-relative entry (bare names fail here).
+ *   7. DSH 0.3.0 client contract: primitives required through its /client
+ *      subpath (the bare specifier is the empty Host entry), the client
+ *      baseline rows declared in dsh.client.inject, and engines.dsh set.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -51,6 +54,27 @@ if (manifest.exports?.["./cordis.patch.yml"] !== "./cordis.patch.yml") problems.
 if (!manifest.files?.includes("cordis.patch.yml")) problems.push("files must include cordis.patch.yml");
 if (!manifest.files?.includes("lib/client.js")) problems.push("files must include lib/client.js");
 if (manifest.dsh?.client?.platform !== "web") problems.push("dsh.client.platform must be web");
+const inject = manifest.dsh?.client?.inject;
+if (!Array.isArray(inject)) problems.push("dsh.client.inject must list the client rows this bundle loads after");
+else {
+	for (const name of [
+		"@deepseek-ai/dsh-client-locale",
+		"@deepseek-ai/dsh-client-ui-conversation",
+		"@deepseek-ai/dsh-client-ui-primitives"
+	]) {
+		if (!inject.includes(name)) problems.push("dsh.client.inject must include " + name);
+	}
+}
+if (typeof manifest.engines?.dsh !== "string" || !manifest.engines.dsh.startsWith(">=")) {
+	problems.push('engines.dsh must state the supported DSH range, e.g. ">=0.3.0-rc.1"');
+}
+const bundle = fs.readFileSync(path.join(root, "lib", "client.js"), "utf8");
+if (bundle.includes('require("@deepseek-ai/dsh-client-ui-primitives")')) {
+	problems.push("lib/client.js must require the primitives /client subpath, not the bare Host entry");
+}
+if (!bundle.includes('require("@deepseek-ai/dsh-client-ui-primitives/client")')) {
+	problems.push("lib/client.js must require the primitives /client subpath");
+}
 const patch = fs.readFileSync(path.join(root, "cordis.patch.yml"), "utf8");
 if (patch.includes("\t")) problems.push("cordis.patch.yml contains a tab");
 if (!patch.includes('name: "./lib/index.js"')) problems.push('cordis.patch.yml must insert name: "./lib/index.js" (package-relative)');

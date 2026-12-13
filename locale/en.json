@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "dsh-memo",
-    "description": "Per-session memo pad: a header button opens a popover to add, check, edit, and delete quick notes. Each session keeps its own list; data lives in localStorage. Pure client plugin, no agent tools."
+    "description": "Per-session memo pad: a header button opens a popover that adds a note, copies a note on click, and removes it on hover. Each session keeps its own list; data lives in localStorage. Pure client plugin with no agent tools."
   }
 }

@@ -1,30 +1,45 @@
 # dsh-memo
 
-给 **DSH 桌面端**（DeepSeek Harness）会话头部右上角添加一个**备忘录按钮**：点开弹出当前会话的速记面板，可直接记事、勾选完成、双击编辑、删除。与 open-in-app 应用按钮、地球按钮同排同规格（32px pill）。
+给 **DSH 桌面端**（DeepSeek Harness）会话头部右上角添加一个**备忘录按钮**：点开弹出当前会话的速记面板，可直接记事。与 open-in-app 应用按钮、地球按钮同排同规格（32px pill）。
 
 **这是给用户自己的速记本**：纯客户端插件，没有模型工具、没有宿主逻辑、没有回环服务；与 agent 完全无关。
+
+当前版本 **0.2.0**，适配 **DSH 0.3.0-rc.1**。
 
 ## 行为
 
 | 元素 | 行为 |
 |---|---|
-| 按钮 | 32px pill + 清单图标；当前会话未完成备忘 >0 时右上角红点徽标（99+ 封顶）；无会话打开时禁用 |
-| 面板 | 点击按钮弹出（宽 320px，锚定按钮下方右对齐；点外部 / Esc / ✕ 关闭） |
-| 条目 | 复选框 + 文本（自动换行）+ 相对时间；hover 整行出现 ✕ 删除；**双击文本行内编辑**（回车保存 / Esc 取消） |
-| 已完成 | 勾选后划线置灰，收入「已完成 (n)」折叠区；展开可恢复（再点勾）或删除 |
+| 按钮 | 32px pill + 清单图标；当前会话有条目时右上角红点徽标（99+ 封顶） |
+| 面板 | 点击按钮弹出（宽 320px，锚定按钮下方右对齐、视口内钳制；点外部 / Esc / ✕ 关闭） |
+| 条目 | 纯清单：文本（保留换行、自动换行）+ 相对时间；**点击整行=复制全文**，时间位变绿色「已复制」（1 秒后复原） |
+| 移除 | hover 行尾出现 ✕，点击只删这一条（不会误触复制） |
+| 输入 | 多行输入框：Enter 提交、Shift+Enter 换行、自动增高至 120px |
 | 排序 | 新记的在上（创建时间倒序） |
 | 上限 | 单条 ≤500 字；每会话 ≤500 条；超限提示且不写入 |
 
 ## 数据
 
-- localStorage 键 `dsh.memo.v1`：按会话 id 分键存 `{id, text, status, createdAt, updatedAt}`（`createSnapshotStore` persist，与 dsh-open-browser-button 的网址列表同一机制），跨重启保留；
+- localStorage 键 `dsh.memo.v1`：按会话 id 分键存 `{id, text, createdAt, updatedAt}`（`createSnapshotStore` persist），跨重启保留；
 - 会话切换时按钮/徽标/面板自动跟随当前会话，各会话数据互相独立；
 - 会话 fork/交接后备忘不跟随新会话（会话 id 变化）。
+
+## 0.3.0 适配（相对 0.1.0 / DSH 0.2.2）
+
+| 变更 | 原因 |
+|---|---|
+| `require("@deepseek-ai/dsh-client-ui-primitives/client")` | 0.3.0 起 primitives 是动态插件包，包根是空 Host 入口，浏览器半边必须走 `/client` 子路径 |
+| 组件由槽位直接收到 `sessionId` | `conversation.session.header.utilities` 是 `session` 作用域槽位，框架把 `sessionId` 作为标准 prop 下发；不再读 `uiSession.adapter.current` 的私有快照（`inject` 因此只剩 `slots`/`locale`） |
+| 复制改用 `useClipboardCopy` | 官方 primitives 已提供剪贴板写入与「已复制」反馈，删掉自写的 async/execCommand 兜底与计时器（`COPIED_MARK_MS`、`copiedId`） |
+| 样式标签随 `ctx.effect` 一起回收 | 插件重载不再残留 `<style data-plugin>` |
+| manifest 补 `engines.dsh: ">=0.3.0-rc.1"`、`dsh.client.inject`、cordis peer `~4.2.0` | 下次 DSH 升级会直接报不兼容，而不是白屏 |
+
+没有迁去官方的会话面板（`ui-session-panel`）：入口形态与交互保持用户确认过的「右上角按钮 + 弹框」。
 
 ## 安装（标准 profile bundle）
 
 1. 「插件 → 添加插件」输入框粘 `…\default-workspace\dsh-memo` 的绝对路径（或 `plugin_manager install_bundle`）；
-2. 安装对话框默认不启用：插件页把 `@local/dsh-memo` 开关打开；
+2. 安装对话框默认不启用：插件页把 `@local/dsh-memo` 开关打开（或 `plugin_manager set_bundle` enabled）；
 3. **完全退出 DSH → 重启**（托盘右键退出；客户端插件身份变化不能热加载）。
 
 验收：`plugin_manager list_bundles` 里 `installed/enabled/removable` 均 true、rows 含 `dsh-memo`；重启后会话头部出现按钮。卸载：插件页一键移除（localStorage 数据残留，无害）。
@@ -37,8 +52,8 @@ lib/index.js         宿主半边：空 apply（纯 UI 插件，仅为出现在 
 cordis.patch.yml     bundle 层：insert 一行 dsh-memo（相对路径入口）
 locale/en|zh.json    插件页标题/描述（meta）
 icon.svg             原创便签图标
-scripts/smoke.mjs    沙箱冒烟（27 用例：加载/激活/注册/渲染/增删勾改/超限/会话隔离）
-scripts/check.mjs    安装前自查：语法(ESM/脚本分流)、无 BOM、manifest 契约、patch 行、locale/icon
+scripts/smoke.mjs    沙箱冒烟（31 用例：加载/激活/注册/渲染/增删复制/超限/会话隔离）
+scripts/check.mjs    安装前自查：语法(ESM/脚本分流)、无 BOM、manifest 契约(含 engines/inject)、/client 子路径、patch 行、locale/icon
 ```
 
 ## 命令
@@ -52,5 +67,5 @@ $node = "C:\Users\19161\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\node\
 ## 已知限制
 
 - 数据在浏览器 localStorage：清应用数据/换机器不跟随；将来要文件化再升级宿主存储（结构不变）；
-- `useAnchoredPosition` 定位前面板不渲染（出厂锚定 hook 行为，通常一帧内完成）；
-- 依赖出厂插槽 `conversation.session.header.utilities` 与 `uiSession.adapter.current` 绑定源；DSH 大版本变更若挪动它们，按钮消失但无其它影响。
+- 面板定位是自写 hook（`usePanelPosition`）：出厂 `useAnchoredPosition` 首帧量到 0 宽会把面板顶出屏幕，所以不用它；
+- 依赖出厂插槽 `conversation.session.header.utilities`（`session` 作用域）与 primitives 的 `/client` 子路径；DSH 大版本变更若挪动它们，按钮消失但无其它影响。

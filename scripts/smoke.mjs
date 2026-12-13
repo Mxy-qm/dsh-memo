@@ -1,7 +1,7 @@
 /**
  * Sandbox smoke for lib/client.js: load the real browser bundle with stubbed
  * react / react-dom / primitives / client-store, activate it with a stub
- * client context (including a uiSession binding source), and drive the
+ * client context, and drive the
  * header button + popover panel through add / click-to-copy / remove.
  *
  * Usage: node scripts/smoke.mjs
@@ -25,6 +25,9 @@ const check = (name, ok, detail) => {
 function makeElement(type, props, key) {
 	return { $$typeof: ELEMENT, type: type, props: props ?? {}, key: key };
 }
+const clipboardWrites = [];
+const copyTimers = [];
+const copiedRows = new Map();
 function makePrimitivesStub() {
 	const member = (name) => {
 		const stub = function PrimitiveStub() {
@@ -36,7 +39,21 @@ function makePrimitivesStub() {
 	};
 	const base = {
 		relativeTime: () => ({ unit: "minutes", n: 5 }),
-		useDismissOnOutsidePointer: () => {}
+		useDismissOnOutsidePointer: () => {},
+		// The shipped clipboard atoms: one write channel and a one-second marker.
+		writeClipboard: (value) => {
+			clipboardWrites.push(value);
+			return Promise.resolve(true);
+		},
+		useClipboardCopy: (value) => ({
+			copied: copiedRows.get(value) === true,
+			onCopy: () => {
+				void base.writeClipboard(value).then(() => {
+					copiedRows.set(value, true);
+					copyTimers.push(() => { copiedRows.delete(value); });
+				});
+			}
+		})
 	};
 	return new Proxy(base, {
 		get: (t, p) => (p in t ? t[p] : p === "__esModule" ? true : member(String(p)))
@@ -102,8 +119,6 @@ function createRuntime() {
 const text = fs.readFileSync(CLIENT, "utf8");
 let registration;
 const { runtime, react, jsxRuntime } = createRuntime();
-const clipboardWrites = [];
-const copyTimers = [];
 const sandbox = {
 	window: {
 		__ModuleLoader__: { load(candidate) { registration = candidate; } },
@@ -114,7 +129,6 @@ const sandbox = {
 		setTimeout: (fn) => { copyTimers.push(fn); return copyTimers.length; },
 		clearTimeout: () => {}
 	},
-	navigator: { clipboard: { writeText: (t) => { clipboardWrites.push(t); return Promise.resolve(true); } } },
 	console: console,
 	document: undefined,
 	crypto: { randomUUID: () => "uuid-test" }
@@ -127,7 +141,7 @@ try {
 			case "react": return react;
 			case "react/jsx-runtime": return jsxRuntime;
 			case "react-dom": return { createPortal: (node) => node };
-			case "@deepseek-ai/dsh-client-ui-primitives": return makePrimitivesStub();
+			case "@deepseek-ai/dsh-client-ui-primitives/client": return makePrimitivesStub();
 			case "@deepseek-ai/dsh-client-store": return makeStoreStub();
 			default: throw new Error("unexpected require(" + specifier + ")");
 		}
@@ -139,7 +153,7 @@ try {
 	process.exit(1);
 }
 check("导出：apply/inject", typeof loadedExports.apply === "function" && Array.isArray(loadedExports.inject));
-check("inject：uiSession 在列", loadedExports.inject.includes("uiSession"), JSON.stringify(loadedExports.inject));
+check("inject：只依赖 slots 与 locale", JSON.stringify(loadedExports.inject) === JSON.stringify(["slots", "locale"]), JSON.stringify(loadedExports.inject));
 
 /* ── activate with a stub client context ── */
 const DICT = {
@@ -170,14 +184,6 @@ const stubCtx = {
 			return () => {};
 		}
 	},
-	uiSession: {
-		adapter: {
-			current: {
-				getSnapshot: () => ({ key: "s-test" }),
-				subscribe: () => () => {}
-			}
-		}
-	}
 };
 sandbox.document = {
 	querySelector: () => null,
@@ -251,7 +257,8 @@ const has = (e, k) => e.props !== undefined && e.props !== null && Object.protot
 const find = (elements, pred) => elements.filter(pred);
 const settle = () => new Promise((r) => setImmediate(r));
 
-let view = renderAll(header.component, {});
+let sessionProp = "s-test";
+let view = renderAll(header.component, { sessionId: sessionProp });
 const pill = () => find(view, (e) => e.type === "button" && has(e, "data-dsh-memo-button"));
 check("渲染：pill 按钮出现且可用", pill().length === 1 && pill()[0].props.disabled !== true, "buttons=" + pill().length);
 check("渲染：清单图标 + aria-label", view.some((e) => e.type?.__name === "IconChecklistOutlineRegular") && pill()[0].props["aria-label"] === "备忘录");
@@ -260,7 +267,7 @@ check("渲染：面板默认关闭", !view.some((e) => has(e, "data-dsh-memo-pan
 
 pill()[0].props.onClick();
 await settle();
-view = renderAll(header.component, {});
+view = renderAll(header.component, { sessionId: sessionProp });
 const panel = () => find(view, (e) => has(e, "data-dsh-memo-panel"));
 check("点击：面板打开（dialog 角色）", panel().length === 1 && panel()[0].props.role === "dialog", "panels=" + panel().length);
 check("面板：空态文案", view.some((e) => e.type === "p" && e.props.children === DICT["panel.empty"]));
@@ -270,12 +277,12 @@ const input = () => find(view, (e) => has(e, "data-dsh-memo-input"));
 check("面板：输入框存在", input().length === 1);
 input()[0].props.onChange({ target: { value: "测试备忘一条" } });
 await settle();
-view = renderAll(header.component, {});
+view = renderAll(header.component, { sessionId: sessionProp });
 const addBtn = () => find(view, (e) => e.type?.__name === "Button" && has(e, "data-dsh-memo-add"));
 check("面板：记下按钮存在", addBtn().length === 1);
 addBtn()[0].props.onClick();
 await settle();
-view = renderAll(header.component, {});
+view = renderAll(header.component, { sessionId: sessionProp });
 const rowTexts = () => find(view, (e) => e.type === "span" && e.props?.className === "DSMx_text").map((e) => e.props.children);
 check("添加：行出现且文本正确", rowTexts().includes("测试备忘一条"), JSON.stringify(rowTexts()));
 check("添加：徽标显示 1", view.some((e) => has(e, "data-dsh-memo-badge") && e.props.children === "1"));
@@ -287,36 +294,36 @@ const row = () => find(view, (e) => has(e, "data-dsh-memo-row"))[0];
 check("行：可点击（onClick 存在）", typeof row()?.props?.onClick === "function");
 row().props.onClick();
 await settle();
-view = renderAll(header.component, {});
+view = renderAll(header.component, { sessionId: sessionProp });
 check("复制：clipboard 收到全文", JSON.stringify(clipboardWrites) === JSON.stringify(["测试备忘一条"]), JSON.stringify(clipboardWrites));
 const timeMark = () => find(view, (e) => has(e, "data-dsh-memo-time")).map((e) => e.props.children).join(",");
 check("复制：时间位变为「已复制」", timeMark() === "已复制", timeMark());
 check("复制：定时器已排队清除", copyTimers.length === 1, "timers=" + copyTimers.length);
 copyTimers[0]();
 await settle();
-view = renderAll(header.component, {});
+view = renderAll(header.component, { sessionId: sessionProp });
 check("复制：标记随定时器复原", find(view, (e) => has(e, "data-dsh-memo-time")).every((e) => e.props.children !== "已复制"), find(view, (e) => has(e, "data-dsh-memo-time")).map((e) => e.props.children).join(","));
 
 // Enter submits; Shift+Enter does not; newlines round-trip.
 input()[0].props.onChange({ target: { value: "第一行" } });
 await settle();
-view = renderAll(header.component, {});
+view = renderAll(header.component, { sessionId: sessionProp });
 let entered = false;
 input()[0].props.onKeyDown({ key: "Enter", shiftKey: false, preventDefault: () => { entered = true; } });
 await settle();
-view = renderAll(header.component, {});
+view = renderAll(header.component, { sessionId: sessionProp });
 check("回车：提交并阻止默认换行", entered === true && rowTexts().includes("第一行"), JSON.stringify(rowTexts()));
 let shiftPrevented = false;
 input()[0].props.onChange({ target: { value: "第一行\n第二行" } });
 await settle();
-view = renderAll(header.component, {});
+view = renderAll(header.component, { sessionId: sessionProp });
 input()[0].props.onKeyDown({ key: "Enter", shiftKey: true, preventDefault: () => { shiftPrevented = true; } });
 await settle();
-view = renderAll(header.component, {});
+view = renderAll(header.component, { sessionId: sessionProp });
 check("Shift+回车：不提交不拦截", shiftPrevented === false && rowTexts().includes("第一行") && input()[0].props.value === "第一行\n第二行", JSON.stringify(input()[0].props.value));
 addBtn()[0].props.onClick();
 await settle();
-view = renderAll(header.component, {});
+view = renderAll(header.component, { sessionId: sessionProp });
 check("多行：换行完整保留", rowTexts().includes("第一行\n第二行"), JSON.stringify(rowTexts()));
 
 // Remove rows one by one until empty.
@@ -326,7 +333,7 @@ while (rowTexts().length > 0) {
 	const victim = rowTexts()[0];
 	delBtn()[0].props.onClick({ stopPropagation: () => {} });
 	await settle();
-	view = renderAll(header.component, {});
+	view = renderAll(header.component, { sessionId: sessionProp });
 	if (rowTexts().includes(victim) && rowTexts().length > 0) { check("移除：点击的行被删掉", false, victim); break; }
 }
 check("移除：全部删完回到空态", rowTexts().length === 0 && !view.some((e) => has(e, "data-dsh-memo-badge")) && view.some((e) => e.type === "p" && e.props.children === DICT["panel.empty"]));
@@ -334,17 +341,17 @@ check("移除：全部删完回到空态", rowTexts().length === 0 && !view.some
 // Over-cap text is refused with the limit hint.
 input()[0].props.onChange({ target: { value: "x".repeat(501) } });
 await settle();
-view = renderAll(header.component, {});
+view = renderAll(header.component, { sessionId: sessionProp });
 addBtn()[0].props.onClick();
 await settle();
-view = renderAll(header.component, {});
+view = renderAll(header.component, { sessionId: sessionProp });
 check("超限：拒绝并提示", view.some((e) => e.type === "div" && e.props?.className === "DSMx_hint" && e.props.children === "单条最多 500 字") && rowTexts().length === 0);
 
 // Session isolation: a different binding id sees a different list.
-stubCtx.uiSession.adapter.current.getSnapshot = () => ({ key: "s-other" });
-view = renderAll(header.component, {});
+sessionProp = "s-other";
+view = renderAll(header.component, { sessionId: sessionProp });
 check("隔离：换会话后为空、无徽标", !view.some((e) => has(e, "data-dsh-memo-badge")) && view.some((e) => e.type === "p" && e.props.children === DICT["panel.empty"]));
-stubCtx.uiSession.adapter.current.getSnapshot = () => ({ key: "s-test" });
+sessionProp = "s-test";
 
 console.log("\ncases: " + (failures.length === 0 ? "all green" : failures.length + " failure(s)"));
 if (failures.length > 0) {
