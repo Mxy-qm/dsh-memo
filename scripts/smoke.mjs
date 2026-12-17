@@ -1,8 +1,8 @@
 /**
  * Sandbox smoke for lib/client.js: load the real browser bundle with stubbed
  * react / react-dom / primitives / client-store, activate it with a stub
- * client context, and drive the
- * header button + popover panel through add / click-to-copy / remove.
+ * client context, and drive the header button + popover panel through add /
+ * click-to-copy-and-fill / remove / save-from-composer.
  *
  * Usage: node scripts/smoke.mjs
  */
@@ -161,6 +161,12 @@ const DICT = {
 	"panel.title": "备忘录 · 本会话",
 	"panel.empty": "还没有备忘录，输入第一条吧。",
 	"panel.copied": "已复制",
+	"panel.copiedFilled": "已复制并填入",
+	"panel.fromComposer": "从输入框记下",
+	"panel.fromComposerEmpty": "输入框里没有内容",
+	"panel.savedCopied": "已记下并复制",
+	"panel.savedCopyFailed": "已记下（复制未成功）",
+	"a11y.fromComposer": "把输入框里的内容记成一条备忘",
 	"panel.limitText": "单条最多 {n} 字"
 };
 const registrations = [];
@@ -258,7 +264,13 @@ const find = (elements, pred) => elements.filter(pred);
 const settle = () => new Promise((r) => setImmediate(r));
 
 let sessionProp = "s-test";
-let view = renderAll(header.component, { sessionId: sessionProp });
+// Composer stubs: the session-scope slot supplies useInput / inputActions.
+let composerDraft = "";
+const setDrafts = [];
+const composerUseInput = (selector) => selector({ draft: composerDraft });
+const inputActionsStub = { setDraft(next) { setDrafts.push(next); composerDraft = next; } };
+const baseProps = () => ({ sessionId: sessionProp, useInput: composerUseInput, inputActions: inputActionsStub });
+let view = renderAll(header.component, baseProps());
 const pill = () => find(view, (e) => e.type === "button" && has(e, "data-dsh-memo-button"));
 check("渲染：pill 按钮出现且可用", pill().length === 1 && pill()[0].props.disabled !== true, "buttons=" + pill().length);
 check("渲染：清单图标 + aria-label", view.some((e) => e.type?.__name === "IconChecklistOutlineRegular") && pill()[0].props["aria-label"] === "备忘录");
@@ -267,7 +279,7 @@ check("渲染：面板默认关闭", !view.some((e) => has(e, "data-dsh-memo-pan
 
 pill()[0].props.onClick();
 await settle();
-view = renderAll(header.component, { sessionId: sessionProp });
+view = renderAll(header.component, baseProps());
 const panel = () => find(view, (e) => has(e, "data-dsh-memo-panel"));
 check("点击：面板打开（dialog 角色）", panel().length === 1 && panel()[0].props.role === "dialog", "panels=" + panel().length);
 check("面板：空态文案", view.some((e) => e.type === "p" && e.props.children === DICT["panel.empty"]));
@@ -277,12 +289,12 @@ const input = () => find(view, (e) => has(e, "data-dsh-memo-input"));
 check("面板：输入框存在", input().length === 1);
 input()[0].props.onChange({ target: { value: "测试备忘一条" } });
 await settle();
-view = renderAll(header.component, { sessionId: sessionProp });
+view = renderAll(header.component, baseProps());
 const addBtn = () => find(view, (e) => e.type?.__name === "Button" && has(e, "data-dsh-memo-add"));
 check("面板：记下按钮存在", addBtn().length === 1);
 addBtn()[0].props.onClick();
 await settle();
-view = renderAll(header.component, { sessionId: sessionProp });
+view = renderAll(header.component, baseProps());
 const rowTexts = () => find(view, (e) => e.type === "span" && e.props?.className === "DSMx_text").map((e) => e.props.children);
 check("添加：行出现且文本正确", rowTexts().includes("测试备忘一条"), JSON.stringify(rowTexts()));
 check("添加：徽标显示 1", view.some((e) => has(e, "data-dsh-memo-badge") && e.props.children === "1"));
@@ -294,36 +306,37 @@ const row = () => find(view, (e) => has(e, "data-dsh-memo-row"))[0];
 check("行：可点击（onClick 存在）", typeof row()?.props?.onClick === "function");
 row().props.onClick();
 await settle();
-view = renderAll(header.component, { sessionId: sessionProp });
+view = renderAll(header.component, baseProps());
 check("复制：clipboard 收到全文", JSON.stringify(clipboardWrites) === JSON.stringify(["测试备忘一条"]), JSON.stringify(clipboardWrites));
 const timeMark = () => find(view, (e) => has(e, "data-dsh-memo-time")).map((e) => e.props.children).join(",");
-check("复制：时间位变为「已复制」", timeMark() === "已复制", timeMark());
+check("复制：时间位变为「已复制并填入」", timeMark() === "已复制并填入", timeMark());
 check("复制：定时器已排队清除", copyTimers.length === 1, "timers=" + copyTimers.length);
 copyTimers[0]();
 await settle();
-view = renderAll(header.component, { sessionId: sessionProp });
-check("复制：标记随定时器复原", find(view, (e) => has(e, "data-dsh-memo-time")).every((e) => e.props.children !== "已复制"), find(view, (e) => has(e, "data-dsh-memo-time")).map((e) => e.props.children).join(","));
+view = renderAll(header.component, baseProps());
+check("复制：标记随定时器复原", find(view, (e) => has(e, "data-dsh-memo-time")).every((e) => e.props.children !== "已复制并填入" && e.props.children !== "已复制"), find(view, (e) => has(e, "data-dsh-memo-time")).map((e) => e.props.children).join(","));
+copyTimers.length = 0;
 
 // Enter submits; Shift+Enter does not; newlines round-trip.
 input()[0].props.onChange({ target: { value: "第一行" } });
 await settle();
-view = renderAll(header.component, { sessionId: sessionProp });
+view = renderAll(header.component, baseProps());
 let entered = false;
 input()[0].props.onKeyDown({ key: "Enter", shiftKey: false, preventDefault: () => { entered = true; } });
 await settle();
-view = renderAll(header.component, { sessionId: sessionProp });
+view = renderAll(header.component, baseProps());
 check("回车：提交并阻止默认换行", entered === true && rowTexts().includes("第一行"), JSON.stringify(rowTexts()));
 let shiftPrevented = false;
 input()[0].props.onChange({ target: { value: "第一行\n第二行" } });
 await settle();
-view = renderAll(header.component, { sessionId: sessionProp });
+view = renderAll(header.component, baseProps());
 input()[0].props.onKeyDown({ key: "Enter", shiftKey: true, preventDefault: () => { shiftPrevented = true; } });
 await settle();
-view = renderAll(header.component, { sessionId: sessionProp });
+view = renderAll(header.component, baseProps());
 check("Shift+回车：不提交不拦截", shiftPrevented === false && rowTexts().includes("第一行") && input()[0].props.value === "第一行\n第二行", JSON.stringify(input()[0].props.value));
 addBtn()[0].props.onClick();
 await settle();
-view = renderAll(header.component, { sessionId: sessionProp });
+view = renderAll(header.component, baseProps());
 check("多行：换行完整保留", rowTexts().includes("第一行\n第二行"), JSON.stringify(rowTexts()));
 
 // Remove rows one by one until empty.
@@ -333,7 +346,7 @@ while (rowTexts().length > 0) {
 	const victim = rowTexts()[0];
 	delBtn()[0].props.onClick({ stopPropagation: () => {} });
 	await settle();
-	view = renderAll(header.component, { sessionId: sessionProp });
+	view = renderAll(header.component, baseProps());
 	if (rowTexts().includes(victim) && rowTexts().length > 0) { check("移除：点击的行被删掉", false, victim); break; }
 }
 check("移除：全部删完回到空态", rowTexts().length === 0 && !view.some((e) => has(e, "data-dsh-memo-badge")) && view.some((e) => e.type === "p" && e.props.children === DICT["panel.empty"]));
@@ -341,12 +354,94 @@ check("移除：全部删完回到空态", rowTexts().length === 0 && !view.some
 // Over-cap text is refused with the limit hint.
 input()[0].props.onChange({ target: { value: "x".repeat(501) } });
 await settle();
-view = renderAll(header.component, { sessionId: sessionProp });
+view = renderAll(header.component, baseProps());
 addBtn()[0].props.onClick();
 await settle();
-view = renderAll(header.component, { sessionId: sessionProp });
+view = renderAll(header.component, baseProps());
 check("超限：拒绝并提示", view.some((e) => e.type === "div" && e.props?.className === "DSMx_hint" && e.props.children === "单条最多 500 字") && rowTexts().length === 0);
 
+// ── 输入框 → 备忘录：面板标题栏的「从输入框记下」
+const fromBtn = () => find(view, (e) => e.type === "button" && has(e, "data-dsh-memo-from-composer"))[0];
+check("记下：面板有「从输入框记下」按钮", fromBtn() !== undefined);
+composerDraft = "";
+view = renderAll(header.component, baseProps());
+check("记下：输入框为空时禁用", fromBtn()?.props?.disabled === true, JSON.stringify(fromBtn()?.props?.disabled));
+composerDraft = "从输入框来的一条";
+view = renderAll(header.component, baseProps());
+check("记下：输入框有内容后可用", fromBtn()?.props?.disabled === false);
+const clipboardBefore = clipboardWrites.length;
+fromBtn().props.onClick();
+await settle();
+view = renderAll(header.component, baseProps());
+check("记下：备忘多了一条", rowTexts().includes("从输入框来的一条"), JSON.stringify(rowTexts()));
+check("记下：输入框被清空", setDrafts[setDrafts.length - 1] === "" && composerDraft === "", JSON.stringify(composerDraft));
+check("记下：剪贴板收到这段字", clipboardWrites.length === clipboardBefore + 1 && clipboardWrites[clipboardWrites.length - 1] === "从输入框来的一条", JSON.stringify(clipboardWrites));
+check("记下：提示「已记下并复制」", view.some((e) => e.props?.className === "DSMx_hint" && e.props.children === "已记下并复制"), find(view, (e) => e.props?.className === "DSMx_hint").map((e) => e.props.children).join(","));
+// 行点击：清除复制标记后再测填入
+copyTimers[copyTimers.length - 1]?.();
+await settle();
+composerDraft = "";
+setDrafts.length = 0;
+view = renderAll(header.component, baseProps());
+const rowEl = () => find(view, (e) => has(e, "data-dsh-memo-row"))[0];
+const writesBeforeFill = clipboardWrites.length;
+rowEl().props.onClick();
+await settle();
+view = renderAll(header.component, baseProps());
+check("行点击：剪贴板收到全文", clipboardWrites.length === writesBeforeFill + 1 && clipboardWrites[clipboardWrites.length - 1] === "从输入框来的一条", JSON.stringify(clipboardWrites));
+check("行点击：输入框为空时填入备忘", setDrafts.length >= 1 && setDrafts[setDrafts.length - 1] === "从输入框来的一条" && composerDraft === "从输入框来的一条", JSON.stringify(setDrafts));
+check("行点击：标记「已复制并填入」", find(view, (e) => has(e, "data-dsh-memo-time")).some((e) => e.props.children === "已复制并填入"));
+// 标记期间再点不重复追加；清标记后测追加
+const writesBeforeRepeat = clipboardWrites.length;
+const draftsBeforeRepeat = setDrafts.length;
+rowEl().props.onClick();
+await settle();
+check("行点击：标记期间再点不重复复制/追加", clipboardWrites.length === writesBeforeRepeat && setDrafts.length === draftsBeforeRepeat, JSON.stringify({ w: clipboardWrites.length, d: setDrafts.length }));
+copyTimers[copyTimers.length - 1]?.();
+await settle();
+composerDraft = "已有内容  \n";
+setDrafts.length = 0;
+view = renderAll(header.component, baseProps());
+rowEl().props.onClick();
+await settle();
+check("行点击：已有内容时换行追加", setDrafts[0] === "已有内容\n从输入框来的一条" && composerDraft === "已有内容\n从输入框来的一条", JSON.stringify(setDrafts));
+copyTimers[copyTimers.length - 1]?.();
+await settle();
+// 多行草稿完整保留
+composerDraft = "甲行\n乙行";
+view = renderAll(header.component, baseProps());
+fromBtn().props.onClick();
+await settle();
+view = renderAll(header.component, baseProps());
+check("记下：多行草稿换行完整保留", rowTexts().includes("甲行\n乙行") && composerDraft === "", JSON.stringify({ rows: rowTexts(), composer: composerDraft }));
+copyTimers[copyTimers.length - 1]?.();
+await settle();
+// 超 500 字：拒绝且不清空不复制
+composerDraft = "y".repeat(501);
+setDrafts.length = 0;
+const writesBeforeOverCap = clipboardWrites.length;
+view = renderAll(header.component, baseProps());
+fromBtn().props.onClick();
+await settle();
+view = renderAll(header.component, baseProps());
+check("记下：草稿超 500 字时拒绝且不清空不复制", composerDraft.length === 501 && setDrafts.length === 0 && clipboardWrites.length === writesBeforeOverCap && rowTexts().every((t) => t !== "y".repeat(501)) && view.some((e) => e.props?.className === "DSMx_hint" && e.props.children === "单条最多 500 字"), JSON.stringify({ composer: composerDraft.length, drafts: setDrafts.length, writes: clipboardWrites.length - writesBeforeOverCap }));
+copyTimers[copyTimers.length - 1]?.();
+await settle();
+// 槽位不提供输入能力时：优雅降级
+composerDraft = "没有能力时";
+setDrafts.length = 0;
+view = renderAll(header.component, { sessionId: sessionProp });
+check("降级：无 inputActions 时「从输入框记下」禁用", fromBtn()?.props?.disabled === true);
+const writesBeforeDegrade = clipboardWrites.length;
+rowEl().props.onClick();
+await settle();
+view = renderAll(header.component, { sessionId: sessionProp });
+check("降级：无 inputActions 时点击行仍复制", clipboardWrites.length === writesBeforeDegrade + 1 && setDrafts.length === 0, JSON.stringify({ w: clipboardWrites.length, d: setDrafts.length }));
+check("降级：无 inputActions 时标记为「已复制」", find(view, (e) => has(e, "data-dsh-memo-time")).some((e) => e.props.children === "已复制"));
+copyTimers[copyTimers.length - 1]?.();
+await settle();
+composerDraft = "";
+view = renderAll(header.component, baseProps());
 // Session isolation: a different binding id sees a different list.
 sessionProp = "s-other";
 view = renderAll(header.component, { sessionId: sessionProp });

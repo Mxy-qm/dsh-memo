@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "dsh-memo",
-    "description": "会话级备忘录：会话头部右上角一个便签按钮，点开可直接记一条、点行复制全文、hover 移除；每个会话各自独立，数据存 localStorage，纯本地、不涉及 agent。"
+    "description": "会话级备忘录：会话头部右上角一个便签按钮，点开可直接记一条、点行复制全文并填入输入框、hover 移除，面板里可一键把输入框内容记成备忘；每个会话各自独立，数据存 localStorage，纯本地、不涉及 agent。"
   }
 }
