@@ -262,6 +262,7 @@ const renderAll = makeRenderer(runtime);
 const has = (e, k) => e.props !== undefined && e.props !== null && Object.prototype.hasOwnProperty.call(e.props, k);
 const find = (elements, pred) => elements.filter(pred);
 const settle = () => new Promise((r) => setImmediate(r));
+const flushTimers = () => { for (const fn of copyTimers.splice(0)) fn(); };
 
 let sessionProp = "s-test";
 // Composer stubs: the session-scope slot supplies useInput / inputActions.
@@ -301,21 +302,21 @@ check("添加：徽标显示 1", view.some((e) => has(e, "data-dsh-memo-badge") 
 check("添加：输入框清空", input()[0].props.value === "");
 check("结构：无复选框", find(view, (e) => e.type === "input" && e.props?.type === "checkbox").length === 0);
 
-// Click the row: the text is copied and the time marker flips to 已复制.
+// Click the row: copy the text, fill the composer, and remove the memo.
 const row = () => find(view, (e) => has(e, "data-dsh-memo-row"))[0];
 check("行：可点击（onClick 存在）", typeof row()?.props?.onClick === "function");
+const writesBeforeClick = clipboardWrites.length;
 row().props.onClick();
 await settle();
 view = renderAll(header.component, baseProps());
-check("复制：clipboard 收到全文", JSON.stringify(clipboardWrites) === JSON.stringify(["测试备忘一条"]), JSON.stringify(clipboardWrites));
-const timeMark = () => find(view, (e) => has(e, "data-dsh-memo-time")).map((e) => e.props.children).join(",");
-check("复制：时间位变为「已复制并填入」", timeMark() === "已复制并填入", timeMark());
-check("复制：定时器已排队清除", copyTimers.length === 1, "timers=" + copyTimers.length);
-copyTimers[0]();
+check("行点击：clipboard 收到全文", clipboardWrites.length === writesBeforeClick + 1 && clipboardWrites[clipboardWrites.length - 1] === "测试备忘一条", JSON.stringify(clipboardWrites));
+check("行点击：填入输入框", setDrafts[setDrafts.length - 1] === "测试备忘一条" && composerDraft === "测试备忘一条", JSON.stringify({ drafts: setDrafts, composer: composerDraft }));
+check("行点击：该条备忘被移除", rowTexts().length === 0 && !rowTexts().includes("测试备忘一条"), JSON.stringify(rowTexts()));
+check("行点击：回到空态、无徽标", !view.some((e) => has(e, "data-dsh-memo-badge")) && view.some((e) => e.type === "p" && e.props.children === DICT["panel.empty"]));
+check("行点击：提示「已复制并填入」", view.some((e) => e.props?.className === "DSMx_hint" && e.props.children === "已复制并填入"), find(view, (e) => e.props?.className === "DSMx_hint").map((e) => e.props.children).join(","));
+flushTimers();
 await settle();
 view = renderAll(header.component, baseProps());
-check("复制：标记随定时器复原", find(view, (e) => has(e, "data-dsh-memo-time")).every((e) => e.props.children !== "已复制并填入" && e.props.children !== "已复制"), find(view, (e) => has(e, "data-dsh-memo-time")).map((e) => e.props.children).join(","));
-copyTimers.length = 0;
 
 // Enter submits; Shift+Enter does not; newlines round-trip.
 input()[0].props.onChange({ target: { value: "第一行" } });
@@ -377,8 +378,8 @@ check("记下：备忘多了一条", rowTexts().includes("从输入框来的一�
 check("记下：输入框被清空", setDrafts[setDrafts.length - 1] === "" && composerDraft === "", JSON.stringify(composerDraft));
 check("记下：剪贴板收到这段字", clipboardWrites.length === clipboardBefore + 1 && clipboardWrites[clipboardWrites.length - 1] === "从输入框来的一条", JSON.stringify(clipboardWrites));
 check("记下：提示「已记下并复制」", view.some((e) => e.props?.className === "DSMx_hint" && e.props.children === "已记下并复制"), find(view, (e) => e.props?.className === "DSMx_hint").map((e) => e.props.children).join(","));
-// 行点击：清除复制标记后再测填入
-copyTimers[copyTimers.length - 1]?.();
+// 清掉上一段的计时器，再测「点行 = 复制 + 填入 + 移除」
+flushTimers();
 await settle();
 composerDraft = "";
 setDrafts.length = 0;
@@ -390,23 +391,29 @@ await settle();
 view = renderAll(header.component, baseProps());
 check("行点击：剪贴板收到全文", clipboardWrites.length === writesBeforeFill + 1 && clipboardWrites[clipboardWrites.length - 1] === "从输入框来的一条", JSON.stringify(clipboardWrites));
 check("行点击：输入框为空时填入备忘", setDrafts.length >= 1 && setDrafts[setDrafts.length - 1] === "从输入框来的一条" && composerDraft === "从输入框来的一条", JSON.stringify(setDrafts));
-check("行点击：标记「已复制并填入」", find(view, (e) => has(e, "data-dsh-memo-time")).some((e) => e.props.children === "已复制并填入"));
-// 标记期间再点不重复追加；清标记后测追加
-const writesBeforeRepeat = clipboardWrites.length;
-const draftsBeforeRepeat = setDrafts.length;
-rowEl().props.onClick();
+check("行点击：该条已从列表移除", !rowTexts().includes("从输入框来的一条") && rowTexts().length === 0, JSON.stringify(rowTexts()));
+check("行点击：提示「已复制并填入」", view.some((e) => e.props?.className === "DSMx_hint" && e.props.children === "已复制并填入"), find(view, (e) => e.props?.className === "DSMx_hint").map((e) => e.props.children).join(","));
+flushTimers();
 await settle();
-check("行点击：标记期间再点不重复复制/追加", clipboardWrites.length === writesBeforeRepeat && setDrafts.length === draftsBeforeRepeat, JSON.stringify({ w: clipboardWrites.length, d: setDrafts.length }));
-copyTimers[copyTimers.length - 1]?.();
+// 追加：先加一条备忘；输入框已有内容时点行 = 换行追加 + 移除
+input()[0].props.onChange({ target: { value: "追加目标" } });
 await settle();
+view = renderAll(header.component, baseProps());
+addBtn()[0].props.onClick();
+await settle();
+view = renderAll(header.component, baseProps());
 composerDraft = "已有内容  \n";
 setDrafts.length = 0;
 view = renderAll(header.component, baseProps());
 rowEl().props.onClick();
 await settle();
-check("行点击：已有内容时换行追加", setDrafts[0] === "已有内容\n从输入框来的一条" && composerDraft === "已有内容\n从输入框来的一条", JSON.stringify(setDrafts));
-copyTimers[copyTimers.length - 1]?.();
+view = renderAll(header.component, baseProps());
+check("行点击：已有内容时换行追加", setDrafts[0] === "已有内容\n追加目标" && composerDraft === "已有内容\n追加目标", JSON.stringify(setDrafts));
+check("行点击：追加后该条同样被移除", rowTexts().length === 0, JSON.stringify(rowTexts()));
+flushTimers();
 await settle();
+composerDraft = "";
+view = renderAll(header.component, baseProps());
 // 多行草稿完整保留
 composerDraft = "甲行\n乙行";
 view = renderAll(header.component, baseProps());
@@ -427,18 +434,24 @@ view = renderAll(header.component, baseProps());
 check("记下：草稿超 500 字时拒绝且不清空不复制", composerDraft.length === 501 && setDrafts.length === 0 && clipboardWrites.length === writesBeforeOverCap && rowTexts().every((t) => t !== "y".repeat(501)) && view.some((e) => e.props?.className === "DSMx_hint" && e.props.children === "单条最多 500 字"), JSON.stringify({ composer: composerDraft.length, drafts: setDrafts.length, writes: clipboardWrites.length - writesBeforeOverCap }));
 copyTimers[copyTimers.length - 1]?.();
 await settle();
-// 槽位不提供输入能力时：优雅降级
+// 槽位不提供输入能力时：优雅降级（只复制，不移除、不填入）
 composerDraft = "没有能力时";
 setDrafts.length = 0;
 view = renderAll(header.component, { sessionId: sessionProp });
 check("降级：无 inputActions 时「从输入框记下」禁用", fromBtn()?.props?.disabled === true);
+const rowsBeforeDegrade = rowTexts().length;
 const writesBeforeDegrade = clipboardWrites.length;
 rowEl().props.onClick();
 await settle();
 view = renderAll(header.component, { sessionId: sessionProp });
 check("降级：无 inputActions 时点击行仍复制", clipboardWrites.length === writesBeforeDegrade + 1 && setDrafts.length === 0, JSON.stringify({ w: clipboardWrites.length, d: setDrafts.length }));
 check("降级：无 inputActions 时标记为「已复制」", find(view, (e) => has(e, "data-dsh-memo-time")).some((e) => e.props.children === "已复制"));
-copyTimers[copyTimers.length - 1]?.();
+check("降级：无 inputActions 时备忘不被移除", rowTexts().length === rowsBeforeDegrade && rowTexts().length > 0, JSON.stringify(rowTexts()));
+const writesBeforeDegradeRepeat = clipboardWrites.length;
+rowEl().props.onClick();
+await settle();
+check("降级：标记期间再点不重复复制", clipboardWrites.length === writesBeforeDegradeRepeat, JSON.stringify(clipboardWrites));
+flushTimers();
 await settle();
 composerDraft = "";
 view = renderAll(header.component, baseProps());

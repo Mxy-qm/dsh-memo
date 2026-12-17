@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-memo",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "description": "Session memo pad for DeepSeek Harness: a header button with a per-session scratchpad (type, click a row to copy it and fill it into the composer, remove), persisted in localStorage, plus one click that turns the composer draft into a memo. Pure client plugin built on the shipped client baseline; no agent tools, no host services.",
   "type": "module",

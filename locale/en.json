@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "dsh-memo",
-    "description": "Per-session memo pad: a header button opens a popover that adds a note, copies a note on click and fills it into the composer, removes it on hover, and turns the composer draft into a memo in one click. Each session keeps its own list; data lives in localStorage. Pure client plugin with no agent tools."
+    "description": "Per-session memo pad: a header button opens a popover that adds a note, copies a note on click, fills it into the composer and removes it, removes it on hover, and turns the composer draft into a memo in one click. Each session keeps its own list; data lives in localStorage. Pure client plugin with no agent tools."
   }
 }
