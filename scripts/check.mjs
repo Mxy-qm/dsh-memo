@@ -75,6 +75,10 @@ for (const docFile of ["README.md", "README.zh.md", "LICENSE"]) {
 	if (!manifest.files?.includes(docFile)) problems.push("files must include " + docFile);
 	if (!fs.existsSync(path.join(root, docFile))) problems.push("missing required file: " + docFile);
 }
+if (manifest.license === "SEE LICENSE IN LICENSE") {
+	const licenseText = fs.existsSync(path.join(root, "LICENSE")) ? fs.readFileSync(path.join(root, "LICENSE"), "utf8").trim() : "";
+	if (licenseText.length === 0) problems.push("LICENSE file must not be empty when license is SEE LICENSE IN LICENSE");
+}
 const bundle = fs.readFileSync(path.join(root, "lib", "client.js"), "utf8");
 if (!bundle.includes('id: ' + JSON.stringify(manifest.name))) {
 	problems.push("lib/client.js ModuleLoader id must match package.json name (" + manifest.name + ")");

@@ -99,4 +99,8 @@ npm run check  # 运行 node scripts/check.mjs .（契约自查）
 
 ## 许可证
 
-[MIT](LICENSE) © 2026 Mxy-qm
+本项目基于 **MIT-NC / MITNC-1.0（MIT + NO CLAUDE）** 协议（`LicenseRef-MITNC-1.0`）发布，完整条款见 [LICENSE](LICENSE)。
+
+- **对非排除方的 MIT 宽松授权**：除排除方外的任何个人与组织均可自由使用、复制、修改、合并、发布、分发、再许可及销售本作品（个人与商业用途均允许），只需保留版权声明与第 2 条排除条款的向下传递（flow-down）。
+- **No Claude 排除条款**：不向 Anthropic, PBC 及其关联方、代表其行事的人员，以及其爬虫/模型/训练/评测/蒸馏管线（含 Claude、Claude Code、ClaudeBot 等）授予任何许可或权利，并明示保留文本与数据挖掘（TDM）退出权；衍生作品须继续保留该排除条款。
+- **许可性质说明**：由于包含针对特定主体的排除限制，MITNC-1.0 属于自定义**源代码可用（source-available）**许可，而非 OSI 认可的标准开源（Open Source）许可证。

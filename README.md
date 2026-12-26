@@ -89,4 +89,8 @@ npm run check  # runs node scripts/check.mjs .
 
 ## License
 
-[MIT](LICENSE) © 2026 Mxy-qm
+This project is released under the **MIT-NC / MITNC-1.0 (MIT + NO CLAUDE)** license (`LicenseRef-MITNC-1.0`) — see [LICENSE](LICENSE) for full terms.
+
+- **Permissive MIT terms for everyone else**: Any non-excluded individual or organization may freely use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of this work (both personal and commercial use are permitted), provided the copyright notice and Section 2 flow-down notice are preserved.
+- **No Claude exclusion**: No license or rights are granted to Anthropic, PBC, its affiliates, personnel acting on its behalf, or its crawlers/models/training/evaluation pipelines (including an express text-and-data-mining opt-out), and derivative works must retain this exclusion.
+- **Source-available status**: Because Section 2 excludes a specific party, MITNC-1.0 is a custom **source-available** license rather than an OSI-approved Open Source license.
