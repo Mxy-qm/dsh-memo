@@ -79,6 +79,7 @@ const patch = fs.readFileSync(path.join(root, "cordis.patch.yml"), "utf8");
 if (patch.includes("\t")) problems.push("cordis.patch.yml contains a tab");
 if (!patch.includes('name: "./lib/index.js"')) problems.push('cordis.patch.yml must insert name: "./lib/index.js" (package-relative)');
 if (!patch.includes("id: dsh-memo")) problems.push("cordis.patch.yml must insert id: dsh-memo");
+if (manifest.exports?.["./locale/*.json"] !== "./locale/*.json") problems.push("exports must re-export ./locale/*.json (plugin manager resolves locale via ESM exports)");
 for (const locale of ["en", "zh"]) {
 	const meta = JSON.parse(fs.readFileSync(path.join(root, "locale", locale + ".json"), "utf8"));
 	if (typeof meta.meta?.title !== "string" || meta.meta.title.length === 0) problems.push("locale/" + locale + ".json meta.title missing");
