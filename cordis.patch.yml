@@ -1,11 +1,11 @@
-# Bundle layer for @local/dsh-memo.
+# Bundle layer for @mxy-qm/dsh-memo.
 #
 # Applied after the shipped bundle layers (dsh-base, dsh-web-app) and before
 # the profile's own cordis.patch.yml, so a user can always override this layer.
 #
 # The row's `name` is a package-relative entry: the Loader rewrites it against
-# THIS file's directory into a file URL (bare profile-local package names do
-# not import on this build; see ../dsh-web-search-exa README).
+# THIS file's directory into a file URL so it resolves reliably across linked
+# local directories, Git installs, and registry installs.
 - insert:
     - id: dsh-memo
       name: "./lib/index.js"

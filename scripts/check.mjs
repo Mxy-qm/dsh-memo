@@ -65,10 +65,23 @@ else {
 		if (!inject.includes(name)) problems.push("dsh.client.inject must include " + name);
 	}
 }
-if (typeof manifest.engines?.dsh !== "string" || !manifest.engines.dsh.startsWith(">=")) {
-	problems.push('engines.dsh must state the supported DSH range, e.g. ">=0.3.0-rc.1"');
+if (typeof manifest.engines?.dsh !== "string" || !manifest.engines.dsh.startsWith("^")) {
+	problems.push('engines.dsh must declare a caret DSH range, e.g. "^0.3.0-rc.2"');
+}
+if (typeof manifest.license !== "string" || manifest.license.trim() === "") {
+	problems.push("package.json must declare a license");
+}
+for (const docFile of ["README.md", "README.zh.md", "LICENSE"]) {
+	if (!manifest.files?.includes(docFile)) problems.push("files must include " + docFile);
+	if (!fs.existsSync(path.join(root, docFile))) problems.push("missing required file: " + docFile);
 }
 const bundle = fs.readFileSync(path.join(root, "lib", "client.js"), "utf8");
+if (!bundle.includes('id: ' + JSON.stringify(manifest.name))) {
+	problems.push("lib/client.js ModuleLoader id must match package.json name (" + manifest.name + ")");
+}
+if (!bundle.includes('const PACKAGE = ' + JSON.stringify(manifest.name) + ';')) {
+	problems.push("lib/client.js PACKAGE constant must match package.json name (" + manifest.name + ")");
+}
 if (bundle.includes('require("@deepseek-ai/dsh-client-ui-primitives")')) {
 	problems.push("lib/client.js must require the primitives /client subpath, not the bare Host entry");
 }
@@ -84,6 +97,9 @@ for (const locale of ["en", "zh"]) {
 	const meta = JSON.parse(fs.readFileSync(path.join(root, "locale", locale + ".json"), "utf8"));
 	if (typeof meta.meta?.title !== "string" || meta.meta.title.length === 0) problems.push("locale/" + locale + ".json meta.title missing");
 	if (typeof meta.meta?.description !== "string" || meta.meta.description.length === 0) problems.push("locale/" + locale + ".json meta.description missing");
+	if (meta.meta?.detail !== undefined && !fs.existsSync(path.join(root, meta.meta.detail))) {
+		problems.push("locale/" + locale + ".json meta.detail target missing: " + meta.meta.detail);
+	}
 }
 if (manifest.icon !== "./icon.svg") problems.push("package.json must declare icon: ./icon.svg (plugin page cards read it)");
 if (manifest.exports?.["./icon"] !== "./icon.svg") problems.push("exports must re-export ./icon");
